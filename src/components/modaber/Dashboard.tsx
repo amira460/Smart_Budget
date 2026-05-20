@@ -8,6 +8,7 @@ import {
   BarChart3, Activity, CreditCard
 } from 'lucide-react';
 import { generateFullReport } from '../../utils/pdfGenerator';
+import { expenseApi, budgetApi } from '../../services/apiClient';
 import { fn } from '../../utils/formatNumber';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -73,61 +74,55 @@ const Dashboard: React.FC<DashboardProps> = ({ profile, lang, theme }) => {
     (Object.values(profile.fixedExpenses) as number[]).reduce((a, b) => a + b, 0)
   , [profile]);
 
-  // Real expense data from ExpenseTracker
-  const expensesData = useMemo(() => {
-    const raw: { date: string; amount: number; category: string }[] = JSON.parse(localStorage.getItem('modaber_expenses') || '[]');
-    const now = new Date();
-    const thisMonth = raw.filter((e: { date: string; amount: number; category: string }) => {
-      const d = new Date(e.date);
-      return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-    });
-    const totalExpenses = thisMonth.reduce((s: number, e: { amount: number }) => s + (e.amount || 0), 0);
-    const shoppingSpent = JSON.parse(localStorage.getItem('modaber_shopping_spending') || '0');
+  const [expensesData, setExpensesData] = useState({ thisMonth: [] as any[], totalExpenses: 0, catMap: {} as Record<string, number>, monthlyData: [] as any[] });
+  const [budgetAllocations, setBudgetAllocations] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
 
-    // Category breakdown
-    const catMap: Record<string, number> = {};
-    thisMonth.forEach((e: { category: string; amount: number }) => {
-      catMap[e.category] = (catMap[e.category] || 0) + (e.amount || 0);
-    });
+  React.useEffect(() => {
+    const fetchData = async () => {
+      const expRes = await expenseApi.getAll(1, 500);
+      const budRes = await budgetApi.getPlan();
 
-    // Last 12 months data
-    const monthlyData: { month: number; year: number; total: number }[] = [];
-    for (let i = 11; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      const monthExpenses = raw.filter((e: { date: string; amount: number }) => {
-        const ed = new Date(e.date);
-        return ed.getMonth() === d.getMonth() && ed.getFullYear() === d.getFullYear();
+      const raw = (expRes.ok && expRes.data) ? (Array.isArray(expRes.data) ? expRes.data : (expRes.data as any).items || []) : [];
+      const now = new Date();
+      const thisMonth = raw.filter((e: any) => {
+        const d = new Date(e.date);
+        return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
       });
-      monthlyData.push({
-        month: d.getMonth(),
-        year: d.getFullYear(),
-        total: monthExpenses.reduce((s: number, e: { amount: number }) => s + (e.amount || 0), 0),
-      });
-    }
+      const totalExpenses = thisMonth.reduce((s: number, e: any) => s + (e.amount || 0), 0);
+      const catMap: Record<string, number> = {};
+      thisMonth.forEach((e: any) => { catMap[e.category] = (catMap[e.category] || 0) + (e.amount || 0); });
+      
+      const monthlyData: { month: number; year: number; total: number }[] = [];
+      for (let i = 11; i >= 0; i--) {
+        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+        const monthExpenses = raw.filter((e: any) => {
+          const ed = new Date(e.date);
+          return ed.getMonth() === d.getMonth() && ed.getFullYear() === d.getFullYear();
+        });
+        monthlyData.push({
+          month: d.getMonth(),
+          year: d.getFullYear(),
+          total: monthExpenses.reduce((s: number, e: any) => s + (e.amount || 0), 0),
+        });
+      }
+      setExpensesData({ thisMonth, totalExpenses, catMap, monthlyData });
 
-    return { thisMonth, totalExpenses: totalExpenses + shoppingSpent, catMap, monthlyData };
-  }, []);
-
-  // Budget allocations from saved plan
-  const budgetAllocations = useMemo(() => {
-    const email = profile.account.email;
-    try {
-      const key = `modaber_budget_${email}`;
-      const saved = localStorage.getItem(key);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed.percentages && parsed.amounts) {
-          return Object.entries(parsed.amounts).map(([k, v]) => ({
-            key: k,
-            category: CATEGORY_LABELS[k]?.[lang] || k,
-            amount: v as number,
-            percentage: parsed.percentages[k] || 0,
-          }));
+      if (budRes.ok && budRes.data) {
+        const data = budRes.data as any;
+        if (data.allocations) {
+          setBudgetAllocations(data.allocations.map((a: any) => ({
+            key: a.category,
+            category: CATEGORY_LABELS[a.category]?.[lang] || a.category,
+            amount: a.amount,
+            percentage: a.percentage
+          })));
         }
       }
-      return JSON.parse(localStorage.getItem('modaber_budget_plan') || '[]');
-    } catch { return []; }
-  }, [lang, profile.account.email]);
+      setLoading(false);
+    };
+    fetchData();
+  }, [lang]);
 
   const totalIncome = profile.monthlySalary;
   const totalBudgetAllocated = budgetAllocations.reduce((s: number, b: { amount: number }) => s + (b.amount || 0), 0);

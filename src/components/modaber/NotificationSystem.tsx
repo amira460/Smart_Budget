@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Bell, X, AlertTriangle, TrendingUp, TrendingDown, Wallet, ShoppingCart, Target, CheckCircle2 } from 'lucide-react';
 import { Language } from '../../types';
 import { translations } from '../../translations';
+import { alertApi } from '../../services/apiClient';
 
 export interface AppNotification {
   id: string;
@@ -27,95 +28,6 @@ const getIcon = (type: AppNotification['type']) => {
   }
 };
 
-const generateNotifications = (lang: Language): AppNotification[] => {
-  const now = new Date();
-  const isAr = lang === 'ar';
-  
-  const notifications: AppNotification[] = [];
-  
-  // Check budget usage
-  const expenses = JSON.parse(localStorage.getItem('modaber_expenses') || '[]');
-  const thisMonth = expenses.filter((e: { date: string; amount: number }) => {
-    const d = new Date(e.date);
-    return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-  });
-  const totalSpent = thisMonth.reduce((s: number, e: { amount: number }) => s + (e.amount || 0), 0);
-  
-  if (totalSpent > 0) {
-    const profile = JSON.parse(localStorage.getItem('modaber_profile') || '{}');
-    const fixedExpenses = profile.fixedExpenses ? Object.values(profile.fixedExpenses).reduce((a: number, b: unknown) => a + ((b as number) || 0), 0) : 0;
-    const budget = (profile.monthlySalary || 0) - (fixedExpenses as number);
-    const usage = budget > 0 ? (totalSpent / budget) * 100 : 0;
-    
-    if (usage > 80) {
-      notifications.push({
-        id: 'budget-warning',
-        type: 'budget',
-        title: isAr ? '⚠️ تنبيه الميزانية' : '⚠️ Budget Alert',
-        message: isAr ? `استهلكت ${Math.round(usage)}% من ميزانيتك الشهرية` : `You've used ${Math.round(usage)}% of your monthly budget`,
-        timestamp: now.toISOString(),
-        read: false,
-      });
-    }
-    
-    if (usage < 50 && totalSpent > 0) {
-      notifications.push({
-        id: 'saving-good',
-        type: 'saving',
-        title: isAr ? '🎉 أداء ممتاز!' : '🎉 Great Performance!',
-        message: isAr ? 'أنت توفر بشكل ممتاز هذا الشهر' : 'You\'re saving excellently this month',
-        timestamp: now.toISOString(),
-        read: false,
-      });
-    }
-  }
-
-  // Price alerts
-  notifications.push({
-    id: 'price-sugar',
-    type: 'price',
-    title: isAr ? '📈 ارتفاع سعر السكر' : '📈 Sugar Price Increase',
-    message: isAr ? 'سعر السكر ارتفع ٨٪ - ننصح بالشراء الآن' : 'Sugar price increased 8% - buy now recommended',
-    timestamp: new Date(now.getTime() - 3600000).toISOString(),
-    read: false,
-  });
-
-  notifications.push({
-    id: 'price-oil',
-    type: 'price',
-    title: isAr ? '📉 انخفاض سعر الزيت' : '📉 Oil Price Drop',
-    message: isAr ? 'سعر الزيت انخفض ٥٪ هذا الأسبوع' : 'Oil price dropped 5% this week',
-    timestamp: new Date(now.getTime() - 7200000).toISOString(),
-    read: false,
-  });
-
-  // Investment suggestion
-  notifications.push({
-    id: 'invest-suggestion',
-    type: 'investment',
-    title: isAr ? '💡 اقتراح استثماري جديد' : '💡 New Investment Suggestion',
-    message: isAr ? 'شهادات الادخار بعائد ١٤.٥٪ متاحة الآن' : 'Savings certificates with 14.5% return now available',
-    timestamp: new Date(now.getTime() - 86400000).toISOString(),
-    read: false,
-  });
-
-  // Achievement
-  const purchases = JSON.parse(localStorage.getItem('modaber_purchases') || '[]');
-  if (purchases.length > 0) {
-    const totalSaved = purchases.reduce((s: number, p: { totalCost: number }) => s + (p.totalCost || 0), 0);
-    notifications.push({
-      id: 'achievement-shopping',
-      type: 'achievement',
-      title: isAr ? '🏆 إنجاز جديد!' : '🏆 New Achievement!',
-      message: isAr ? `وفرت ${Math.round(totalSaved * 0.15)} جنيه من التسوق الذكي` : `Saved ${Math.round(totalSaved * 0.15)} from smart shopping`,
-      timestamp: new Date(now.getTime() - 172800000).toISOString(),
-      read: false,
-    });
-  }
-
-  return notifications;
-};
-
 const NotificationSystem: React.FC<NotificationSystemProps> = ({ lang }) => {
   const t = translations[lang];
   const [isOpen, setIsOpen] = useState(false);
@@ -123,10 +35,18 @@ const NotificationSystem: React.FC<NotificationSystemProps> = ({ lang }) => {
   const [showAll, setShowAll] = useState(false);
 
   useEffect(() => {
-    const saved = localStorage.getItem('modaber_notifications_read');
-    const readIds: string[] = saved ? JSON.parse(saved) : [];
-    const generated = generateNotifications(lang);
-    setNotifications(generated.map(n => ({ ...n, read: readIds.includes(n.id) })));
+    const fetchAlerts = async () => {
+      try {
+        const res = await alertApi.getAll();
+        if (res.ok && res.data) {
+          const items = Array.isArray(res.data) ? res.data : (res.data as any).items || [];
+          setNotifications(items);
+        }
+      } catch (error) {
+        console.error('Failed to fetch alerts', error);
+      }
+    };
+    fetchAlerts();
   }, [lang]);
 
   useEffect(() => {
@@ -146,15 +66,20 @@ const NotificationSystem: React.FC<NotificationSystemProps> = ({ lang }) => {
   const unreadCount = notifications.filter(n => !n.read).length;
   const visibleNotifications = showAll ? notifications : notifications;
 
-  const markAllRead = () => {
-    const readIds = notifications.map(n => n.id);
-    localStorage.setItem('modaber_notifications_read', JSON.stringify(readIds));
+  const markAllRead = async () => {
+    const unread = notifications.filter(n => !n.read);
     setNotifications(prev => prev.map(n => ({ ...n, read: true })));
     setShowAll(true);
+    for (const n of unread) {
+      if ((n as any).id) {
+        await alertApi.markRead((n as any).id).catch(console.error);
+      }
+    }
   };
 
-  const dismissNotification = (id: string) => {
+  const dismissNotification = async (id: string) => {
     setNotifications(prev => prev.filter(n => n.id !== id));
+    await alertApi.delete(id as any).catch(console.error);
   };
 
   const timeAgo = (timestamp: string) => {

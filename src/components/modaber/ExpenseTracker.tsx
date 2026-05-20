@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { UserProfile } from '../../types';
 import { Language } from '../../types';
 import { translations } from '../../translations';
+import { expenseApi } from '../../services/apiClient';
 import { fn } from '../../utils/formatNumber';
 import {
   Mic, MicOff, Plus, Wallet, Coffee, Car, Zap, Home, ShoppingBag,
@@ -72,35 +73,42 @@ const ExpenseTracker: React.FC<ExpenseTrackerProps> = ({ profile, lang, onNaviga
   ];
 
   useEffect(() => {
-    const saved = localStorage.getItem('modaber_expenses');
-    if (saved) setExpenses(JSON.parse(saved));
+    const fetchExpenses = async () => {
+      const res = await expenseApi.getAll(1, 100);
+      if (res.ok && res.data) {
+        const items = Array.isArray(res.data) ? res.data : (res.data as any).items || [];
+        setExpenses(items);
+      }
+    };
+    fetchExpenses();
   }, []);
 
-  const saveExpenses = (updated: ExpenseEntry[]) => {
-    setExpenses(updated);
-    localStorage.setItem('modaber_expenses', JSON.stringify(updated));
-  };
-
-  const handleAdd = () => {
+  const handleAdd = async () => {
     if (!description.trim() || !amount || parseFloat(amount) <= 0) return;
-    const entry: ExpenseEntry = {
-      id: Date.now().toString(),
+    const entry = {
       description: description.trim(),
       amount: parseFloat(amount),
       category,
       date: new Date().toISOString(),
     };
-    const updated = [entry, ...expenses];
-    saveExpenses(updated);
-    setDescription('');
-    setAmount('');
-    setCategory('other');
-    setShowSuccess(true);
-    setTimeout(() => setShowSuccess(false), 2500);
+    
+    const res = await expenseApi.create(entry);
+    if (res.ok && res.data) {
+      const newEntry = { ...entry, id: (res.data as any).id?.toString() || Date.now().toString() };
+      setExpenses([newEntry, ...expenses]);
+      setDescription('');
+      setAmount('');
+      setCategory('other');
+      setShowSuccess(true);
+      setTimeout(() => setShowSuccess(false), 2500);
+    }
   };
 
-  const handleDelete = (id: string) => {
-    saveExpenses(expenses.filter(e => e.id !== id));
+  const handleDelete = async (id: string) => {
+    const res = await expenseApi.delete(parseInt(id, 10) || 0);
+    if (res.ok) {
+      setExpenses(expenses.filter(e => e.id !== id));
+    }
   };
 
   // Voice input

@@ -3,7 +3,7 @@ import { Language, UserAccount, UserProfile } from '../types';
 import Auth from '@/components/modaber/Auth';
 import Onboarding from '@/components/modaber/Onboarding';
 import AppShell from '@/components/modaber/AppShell';
-
+import { authApi, profileApi, setAuthToken } from '@/services/apiClient';
 const Index: React.FC = () => {
   const [lang, setLang] = useState<Language>('ar');
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
@@ -25,49 +25,57 @@ const Index: React.FC = () => {
   }, [theme]);
 
   useEffect(() => {
-    const savedProfile = localStorage.getItem('modaber_profile');
-    const savedAccount = localStorage.getItem('modaber_account');
-    if (savedProfile && savedAccount) {
-      setProfile(JSON.parse(savedProfile));
-      setAccount(JSON.parse(savedAccount));
-    }
+    const initAuth = async () => {
+      const token = localStorage.getItem('modaber_auth_token');
+      if (token) {
+        const res = await authApi.validateToken();
+        if (res.ok) {
+          const profileRes = await profileApi.get();
+          if (profileRes.ok && profileRes.data) {
+            setProfile(profileRes.data as UserProfile);
+            setAccount((profileRes.data as any).account || { name: 'User', email: '' });
+          } else {
+            // Need onboarding
+            setAccount({ name: 'User', email: '' });
+          }
+        } else {
+          setAuthToken(null);
+          setAccount(null);
+        }
+      }
+    };
+    initAuth();
   }, []);
 
-  const handleLogin = (acc: UserAccount) => {
+  const handleLogin = async (acc: UserAccount) => {
     setAccount(acc);
-    localStorage.setItem('modaber_account', JSON.stringify(acc));
-    const emailProfile = localStorage.getItem(`modaber_profile_${acc.email}`);
-    const genericProfile = localStorage.getItem('modaber_profile');
-    const savedProfile = emailProfile || genericProfile;
-    if (savedProfile) {
-      const parsed = JSON.parse(savedProfile);
-      parsed.account = acc;
-      setProfile(parsed);
-      localStorage.setItem(`modaber_profile_${acc.email}`, JSON.stringify(parsed));
+    const profileRes = await profileApi.get();
+    if (profileRes.ok && profileRes.data) {
+      setProfile(profileRes.data as UserProfile);
     }
   };
 
-  const handleOnboardingComplete = (data: Omit<UserProfile, 'account'>) => {
+  const handleOnboardingComplete = async (data: Omit<UserProfile, 'account'>) => {
     if (!account) return;
     const fullProfile: UserProfile = { ...data, account };
-    setProfile(fullProfile);
-    localStorage.setItem('modaber_profile', JSON.stringify(fullProfile));
-    localStorage.setItem(`modaber_profile_${account.email}`, JSON.stringify(fullProfile));
+    const res = await profileApi.update(data);
+    if (res.ok) {
+      setProfile(fullProfile);
+    } else {
+      // Fallback
+      setProfile(fullProfile);
+    }
   };
 
   const handleLogout = () => {
     setAccount(null);
     setProfile(null);
-    localStorage.removeItem('modaber_account');
-    localStorage.removeItem('modaber_profile');
+    setAuthToken(null);
   };
 
-  const handleProfileUpdate = (updated: UserProfile) => {
+  const handleProfileUpdate = async (updated: UserProfile) => {
     setProfile(updated);
-    localStorage.setItem('modaber_profile', JSON.stringify(updated));
-    if (account) {
-      localStorage.setItem(`modaber_profile_${account.email}`, JSON.stringify(updated));
-    }
+    await profileApi.update(updated);
   };
 
   if (!account) {

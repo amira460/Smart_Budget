@@ -3,6 +3,7 @@ import { UserProfile, BudgetAllocation } from '../../types';
 import { getBudgetOptimization } from '../../services/geminiService';
 import { translations } from '../../translations';
 import { Language } from '../../types';
+import { budgetApi } from '../../services/apiClient';
 import { Sparkles, Save, RotateCcw, Loader2, Wallet, Plus, Minus } from 'lucide-react';
 import { fn } from '../../utils/formatNumber';
 
@@ -71,28 +72,45 @@ const BudgetPlanner: React.FC<BudgetPlannerProps> = ({ profile, lang }) => {
     });
   }, [lang, available]);
 
-  // Load from localStorage or generate defaults
   useEffect(() => {
-    const storageKey = getStorageKey(profile.account.email);
-    const saved = localStorage.getItem(storageKey);
-
-    if (saved) {
-      try {
-        const parsed: StoredBudget = JSON.parse(saved);
-        setAllocations(buildAllocations(parsed));
-      } catch {
-        setAllocations(buildAllocations());
+    const fetchBudget = async () => {
+      const res = await budgetApi.getPlan();
+      if (res.ok && res.data) {
+        const data = res.data as any;
+        if (data && data.allocations && data.allocations.length > 0) {
+           const stored: StoredBudget = { percentages: {}, amounts: {} };
+           data.allocations.forEach((a: any) => {
+              stored.percentages[a.category] = a.percentage;
+              stored.amounts[a.category] = a.amount;
+           });
+           setAllocations(buildAllocations(stored));
+        } else {
+           setAllocations(buildAllocations());
+        }
+      } else {
+        // Fallback or no plan exists yet
+        const storageKey = getStorageKey(profile.account.email);
+        const saved = localStorage.getItem(storageKey);
+        if (saved) {
+          try {
+            setAllocations(buildAllocations(JSON.parse(saved)));
+          } catch {
+            setAllocations(buildAllocations());
+          }
+        } else {
+          setAllocations(buildAllocations());
+        }
       }
-    } else {
-      setAllocations(buildAllocations());
-    }
 
-    const adj: Record<string, number> = {};
-    CATEGORY_KEYS.forEach(k => { adj[k] = 0; });
-    setAdjustments(adj);
-    setLoading(false);
-    initializedRef.current = true;
-  }, [profile.account.email]); // Only on mount/user change
+      const adj: Record<string, number> = {};
+      CATEGORY_KEYS.forEach(k => { adj[k] = 0; });
+      setAdjustments(adj);
+      setLoading(false);
+      initializedRef.current = true;
+    };
+    
+    fetchBudget();
+  }, [profile.account.email, buildAllocations]);
 
   // When language changes, re-translate labels & advice (keep amounts)
   useEffect(() => {
@@ -104,17 +122,26 @@ const BudgetPlanner: React.FC<BudgetPlannerProps> = ({ profile, lang }) => {
     })));
   }, [lang]);
 
-  const handleSave = () => {
-    const storageKey = getStorageKey(profile.account.email);
-    const toStore: StoredBudget = {
-      percentages: {},
-      amounts: {},
-    };
+  const handleSave = async () => {
+    const toStore: StoredBudget = { percentages: {}, amounts: {} };
     allocations.forEach(item => {
       toStore.percentages[item.key] = item.percentage;
       toStore.amounts[item.key] = item.amount;
     });
-    localStorage.setItem(storageKey, JSON.stringify(toStore));
+    
+    // Save to backend
+    const apiData = {
+      allocations: allocations.map(a => ({
+        category: a.key,
+        amount: a.amount,
+        percentage: a.percentage
+      }))
+    };
+    await budgetApi.createPlan(apiData);
+    
+    // Backup locally
+    localStorage.setItem(getStorageKey(profile.account.email), JSON.stringify(toStore));
+    
     setShowSaved(true);
     setTimeout(() => setShowSaved(false), 3000);
   };
@@ -134,7 +161,17 @@ const BudgetPlanner: React.FC<BudgetPlannerProps> = ({ profile, lang }) => {
       }));
       setAllocations(finalAllocations);
 
-      // Auto-save
+      // Auto-save to backend
+      const apiData = {
+        allocations: finalAllocations.map(a => ({
+          category: a.key,
+          amount: a.amount,
+          percentage: a.percentage
+        }))
+      };
+      budgetApi.createPlan(apiData).catch(console.error);
+
+      // Auto-save locally
       const storageKey = getStorageKey(profile.account.email);
       const toStore: StoredBudget = { percentages: {}, amounts: {} };
       finalAllocations.forEach(item => {

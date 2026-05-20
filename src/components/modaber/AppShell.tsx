@@ -128,7 +128,7 @@ const AppShell: React.FC<AppShellProps> = ({ profile, lang, setLang, theme, setT
           {isExpanded ? (
             <>
               <button onClick={() => { setPage('profile'); setSidebarOpen(false); }} className="glass p-3 rounded-2xl flex items-center gap-3 shadow-sm w-full hover:bg-secondary/50 transition-all cursor-pointer group">
-                <img src={profile.account.avatar} alt="" className="w-10 h-10 rounded-xl object-cover border-2 border-border group-hover:scale-105 transition-transform" />
+                
                 <div className="flex-1 min-w-0 text-start">
                   <p className="text-sm font-bold text-foreground truncate">{profile.account.name}</p>
                   <p className="text-[10px] text-muted-foreground truncate">{profile.account.email}</p>
@@ -141,7 +141,7 @@ const AppShell: React.FC<AppShellProps> = ({ profile, lang, setLang, theme, setT
           ) : (
             <>
               <button onClick={() => { setPage('profile'); setSidebarOpen(false); }} title={t.profile} className="w-full flex justify-center p-2 rounded-xl hover:bg-secondary/50 transition-all">
-                <img src={profile.account.avatar} alt="" className="w-8 h-8 rounded-xl object-cover border border-border" />
+               
               </button>
               <button onClick={onLogout} title={t.logout} className="w-full flex justify-center p-2 text-destructive bg-destructive/10 rounded-xl hover:bg-destructive/20 transition-all">
                 <LogOut className="w-4 h-4" />
@@ -205,7 +205,7 @@ const AppShell: React.FC<AppShellProps> = ({ profile, lang, setLang, theme, setT
               <Globe className="w-4 h-4" /> {lang === 'en' ? 'AR' : 'EN'}
             </button>
             <button onClick={() => { setPage('profile'); setSidebarOpen(false); }} className="rounded-xl hover:scale-105 transition-all lg:hidden">
-              <img src={profile.account.avatar} alt="" className="w-8 h-8 rounded-xl object-cover border border-border" />
+             
             </button>
           </div>
         </div>

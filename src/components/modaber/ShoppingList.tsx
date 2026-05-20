@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { UserProfile, ShoppingItem, ShoppingCategory } from '../../types';
-import { generateShoppingList } from '../../services/geminiService';
 import { translations } from '../../translations';
+import { shoppingApi } from '../../services/apiClient';
 import { Language } from '../../types';
 import { CheckCircle2, Circle, AlertCircle, Loader2, Sparkles, PartyPopper, ShoppingCart, Tag, ShieldCheck, Download, MessageSquare, Save, Apple, Carrot, Beef, Fish, Milk, Wheat, Coffee, Cookie, SprayCan, Package, ChevronDown } from 'lucide-react';
 import { formatPrice, fn } from '../../utils/formatNumber';
@@ -105,34 +105,35 @@ const ShoppingList: React.FC<ShoppingListProps> = ({ profile, lang, onNavigate }
 
   useEffect(() => {
     const fetchList = async () => {
-      const savedItems = localStorage.getItem(STORAGE_KEY);
-      if (savedItems) {
-        try {
-          const parsed: ShoppingItem[] = JSON.parse(savedItems);
-          if (parsed.length > 0) {
-            // Ensure all items have categories
-            const withCats = parsed.map(item => ({ ...item, category: item.category || detectCategory(item.name) }));
-            setItems(withCats);
-            setLoading(false);
-            return;
-          }
-        } catch (error) { console.error('Failed to parse shopping list:', error); }
+      // Fetch from backend
+      const res = await shoppingApi.getSmartList();
+      if (res.ok && res.data) {
+        const rawItems = Array.isArray(res.data) ? res.data : (res.data as any).items || [];
+        if (rawItems.length > 0) {
+          const withCats = rawItems.map((item: any) => ({ ...item, category: item.category || detectCategory(item.name) }));
+          setItems(withCats);
+          setLoading(false);
+          return;
+        }
       }
 
-      const suggestBudget = profile.familyMembers * 150;
+      // If empty, generate from backend
       try {
-        const data = await generateShoppingList(profile, suggestBudget, lang);
-        const customItems: ShoppingItem[] = JSON.parse(localStorage.getItem('modaber_custom_shopping') || '[]');
-        const allItems = [...data, ...customItems].map(item => ({ ...item, category: item.category || detectCategory(item.name) }));
-        setItems(allItems);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(allItems));
-      } catch {
-        console.error('Failed to generate shopping list');
+        const genRes = await shoppingApi.generate();
+        if (genRes.ok && genRes.data) {
+          const generatedItems = Array.isArray(genRes.data) ? genRes.data : (genRes.data as any).items || [];
+          const allItems = generatedItems.map((item: any) => ({ ...item, category: item.category || detectCategory(item.name) }));
+          setItems(allItems);
+        } else {
+          setItems([]);
+        }
+      } catch (error) {
+        console.error('Failed to generate shopping list', error);
       }
       setLoading(false);
     };
     fetchList();
-  }, [profile, STORAGE_KEY, lang]);
+  }, [profile, lang]);
 
   // Translate product names when language changes
   useEffect(() => {
@@ -169,76 +170,21 @@ const ShoppingList: React.FC<ShoppingListProps> = ({ profile, lang, onNavigate }
     setIsRegenerating(true);
     setNotesFeedback('');
 
-    const notesLower = aiNotes.toLowerCase();
-    const notesAr = aiNotes;
-    let feedback = '';
-    const updated = [...items];
-
-    const addKeywords = ['زود', 'أضف', 'ضيف', 'add', 'أريد', 'عايز', 'محتاج', 'need', 'want'];
-    const removeKeywords = ['شيل', 'احذف', 'امسح', 'remove', 'delete', 'الغي', 'cancel'];
-    const lessKeywords = ['قلل', 'less', 'أقل', 'نقص'];
-    const moreKeywords = ['أكثر', 'more', 'زيادة', 'كتر'];
-
-    const isAdd = addKeywords.some(k => notesLower.includes(k) || notesAr.includes(k));
-    const isRemove = removeKeywords.some(k => notesLower.includes(k) || notesAr.includes(k));
-    const isLess = lessKeywords.some(k => notesLower.includes(k) || notesAr.includes(k));
-    const isMore = moreKeywords.some(k => notesLower.includes(k) || notesAr.includes(k));
-
-    const existingNames = items.map(i => i.name.toLowerCase());
-
-    const cleanNote = aiNotes.replace(/[^\u0600-\u06FFa-zA-Z\s]/g, '').trim();
-    const words = cleanNote.split(/\s+/);
-    const allKeywords = [...addKeywords, ...removeKeywords, ...lessKeywords, ...moreKeywords];
-    const productWords = words.filter(w => !allKeywords.some(k => w.includes(k)));
-    const productName = productWords.join(' ').trim();
-
-    if (isRemove && productName) {
-      const idx = updated.findIndex(i => i.name.toLowerCase().includes(productName.toLowerCase()) || i.name.includes(productName));
-      if (idx !== -1) {
-        const removedName = updated[idx].name;
-        updated.splice(idx, 1);
-        feedback = lang === 'ar' ? `✅ تم حذف "${removedName}" من القائمة` : `✅ Removed "${removedName}" from the list`;
+    try {
+      const res = await shoppingApi.modify({ note: aiNotes });
+      if (res.ok && res.data) {
+        const modifiedItems = Array.isArray(res.data) ? res.data : (res.data as any).items || [];
+        const withCats = modifiedItems.map((item: any) => ({ ...item, category: item.category || detectCategory(item.name) }));
+        setItems(withCats);
+        setNotesFeedback(lang === 'ar' ? '✅ تم تحديث القائمة بنجاح' : '✅ List updated successfully');
       } else {
-        feedback = lang === 'ar' ? `⚠️ "${productName}" غير موجود في القائمة` : `⚠️ "${productName}" not found in the list`;
+        setNotesFeedback(lang === 'ar' ? '⚠️ حدث خطأ أثناء التحديث' : '⚠️ Failed to update list');
       }
-    } else if (isLess && productName) {
-      const idx = updated.findIndex(i => i.name.toLowerCase().includes(productName.toLowerCase()) || i.name.includes(productName));
-      if (idx !== -1) {
-        updated[idx] = { ...updated[idx], quantity: lang === 'ar' ? 'كمية أقل' : 'Less quantity', estimatedCost: Math.round(updated[idx].estimatedCost * 0.6) };
-        feedback = lang === 'ar' ? `✅ تم تقليل كمية "${updated[idx].name}"` : `✅ Reduced quantity of "${updated[idx].name}"`;
-      } else {
-        feedback = lang === 'ar' ? `⚠️ "${productName}" غير موجود في القائمة` : `⚠️ "${productName}" not found in the list`;
-      }
-    } else if (isMore && productName) {
-      const idx = updated.findIndex(i => i.name.toLowerCase().includes(productName.toLowerCase()) || i.name.includes(productName));
-      if (idx !== -1) {
-        updated[idx] = { ...updated[idx], quantity: lang === 'ar' ? 'كمية أكثر' : 'More quantity', estimatedCost: Math.round(updated[idx].estimatedCost * 1.5) };
-        feedback = lang === 'ar' ? `✅ تم زيادة كمية "${updated[idx].name}"` : `✅ Increased quantity of "${updated[idx].name}"`;
-      } else {
-        feedback = lang === 'ar' ? `⚠️ "${productName}" غير موجود في القائمة` : `⚠️ "${productName}" not found in the list`;
-      }
-    } else if (productName) {
-      // Add the item exactly as typed
-      const exists = existingNames.some(n => n.includes(productName.toLowerCase()) || productName.toLowerCase().includes(n));
-      if (exists) {
-        feedback = lang === 'ar' ? `ℹ️ "${productName}" موجود بالفعل في القائمة` : `ℹ️ "${productName}" already exists in the list`;
-      } else {
-        const newItem: ShoppingItem = {
-          name: productName,
-          quantity: lang === 'ar' ? 'حسب الحاجة' : 'As needed',
-          estimatedCost: 50,
-          isPriority: false,
-          category: detectCategory(productName),
-        };
-        updated.push(newItem);
-        feedback = lang === 'ar' ? `✅ تم إضافة "${productName}" إلى القائمة` : `✅ Added "${productName}" to the list`;
-      }
+    } catch (error) {
+      console.error(error);
+      setNotesFeedback(lang === 'ar' ? '⚠️ حدث خطأ في الاتصال بالسيرفر' : '⚠️ Connection error');
     }
 
-    await new Promise(r => setTimeout(r, 600));
-
-    saveItems(updated);
-    setNotesFeedback(feedback);
     setAiNotes('');
     setIsRegenerating(false);
     setTimeout(() => setNotesFeedback(''), 4000);
@@ -269,26 +215,31 @@ const ShoppingList: React.FC<ShoppingListProps> = ({ profile, lang, onNavigate }
     }
   };
 
-  const handleCheckout = () => {
+  const handleCheckout = async () => {
     if (completed.size === 0) return;
     setIsCheckingOut(true);
+    
+    const purchasedItems = items.filter((_, idx) => completed.has(idx)).map(i => ({ name: i.name, cost: i.estimatedCost }));
+    const purchase: SavedPurchase = { items: purchasedItems, totalCost: completedCost, date: new Date().toISOString() };
+    
+    // Log to backend
+    await shoppingApi.logPurchases({ purchases: purchasedItems, totalCost: completedCost });
+
+    // Local fallback/sync
+    const updatedPurchases = [purchase, ...savedPurchases];
+    setSavedPurchases(updatedPurchases);
+    localStorage.setItem('modaber_purchases', JSON.stringify(updatedPurchases));
+    const existingSpending = JSON.parse(localStorage.getItem('modaber_shopping_spending') || '0');
+    localStorage.setItem('modaber_shopping_spending', JSON.stringify(existingSpending + completedCost));
+    
+    setIsCheckingOut(false);
+    setShowSuccess(true);
     setTimeout(() => {
-      const purchasedItems = items.filter((_, idx) => completed.has(idx)).map(i => ({ name: i.name, cost: i.estimatedCost }));
-      const purchase: SavedPurchase = { items: purchasedItems, totalCost: completedCost, date: new Date().toISOString() };
-      const updatedPurchases = [purchase, ...savedPurchases];
-      setSavedPurchases(updatedPurchases);
-      localStorage.setItem('modaber_purchases', JSON.stringify(updatedPurchases));
-      const existingSpending = JSON.parse(localStorage.getItem('modaber_shopping_spending') || '0');
-      localStorage.setItem('modaber_shopping_spending', JSON.stringify(existingSpending + completedCost));
-      setIsCheckingOut(false);
-      setShowSuccess(true);
-      setTimeout(() => {
-        setShowSuccess(false);
-        const newItems = items.filter((_, idx) => !completed.has(idx));
-        saveItems(newItems);
-        setCompleted(new Set());
-      }, 3000);
-    }, 1500);
+      setShowSuccess(false);
+      const newItems = items.filter((_, idx) => !completed.has(idx));
+      saveItems(newItems);
+      setCompleted(new Set());
+    }, 3000);
   };
 
 

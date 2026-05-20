@@ -98,6 +98,15 @@ export const authApi = {
   validateToken() {
     return apiClient.get('/api/Auth/validate-token', getAuthHeaders());
   },
+  forgotPassword(data: { email: string }) {
+    return apiClient.post('/api/Auth/forgot-password', data);
+  },
+  verifyResetOtp(data: { email: string; otp: string }) {
+    return apiClient.post('/api/Auth/verify-reset-otp', data);
+  },
+  resetPassword(data: { email: string; otp: string; newPassword: string }) {
+    return apiClient.post('/api/Auth/reset-password', data);
+  },
 };
 
 // ─── Alert API ───
@@ -214,6 +223,15 @@ export const shoppingApi = {
   getSmartList() {
     return apiClient.get('/api/Shopping/smart-list', getAuthHeaders());
   },
+  generate() {
+    return apiClient.post('/api/Shopping/smart-list/generate', undefined, getAuthHeaders());
+  },
+  modify(data: unknown) {
+    return apiClient.post('/api/Shopping/smart-list/modify', data, getAuthHeaders());
+  },
+  logPurchases(data: unknown) {
+    return apiClient.post('/api/Shopping/smart-list/log-purchases', data, getAuthHeaders());
+  }
 };
 
 // ─── User / Profile API ───
@@ -226,6 +244,31 @@ export const profileApi = {
   },
 };
 
+
+export const insightsApi = {
+  getStatus() {
+    return apiClient.get('/api/Insights/status', getAuthHeaders());
+  },
+  getBasic() {
+    return apiClient.get('/api/Insights/basic', getAuthHeaders());
+  },
+  evaluateAchievements() {
+    return apiClient.post('/api/Insights/achievements/evaluate', undefined, getAuthHeaders());
+  }
+};
+
+
+export const savedItemsApi = {
+  getAll() {
+    return apiClient.get('/api/SavedItems', getAuthHeaders());
+  },
+  add(data: unknown) {
+    return apiClient.post('/api/SavedItems', data, getAuthHeaders());
+  },
+  remove(id: number) {
+    return apiClient.delete(`/api/SavedItems/${id}`, getAuthHeaders());
+  }
+};
 // ─── Dashboard API ───
 export const dashboardApi = {
   getSummary() {

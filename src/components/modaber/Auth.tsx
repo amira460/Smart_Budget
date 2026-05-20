@@ -25,6 +25,7 @@ const Auth: React.FC<AuthProps> = ({ onLogin, lang, setLang, theme, setTheme }) 
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [verificationCode, setVerificationCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [formData, setFormData] = useState({ name: '', email: '', password: '' });
@@ -34,6 +35,7 @@ const Auth: React.FC<AuthProps> = ({ onLogin, lang, setLang, theme, setTheme }) 
   const [showVerify, setShowVerify] = useState(false);
   const [showForgot, setShowForgot] = useState(false);
   const [isResetSent, setIsResetSent] = useState(false);
+  const [isResetOtpVerified, setIsResetOtpVerified] = useState(false);
 
   const requiredText = lang === 'ar' ? 'هذا الحقل مطلوب' : 'This field is required';
   const emailInvalidText = lang === 'ar' ? 'البريد الإلكتروني غير صالح' : 'Invalid email address';
@@ -90,6 +92,8 @@ const Auth: React.FC<AuthProps> = ({ onLogin, lang, setLang, theme, setTheme }) 
     setPasswordStrength(0);
     setShowForgot(false);
     setIsResetSent(false);
+    setIsResetOtpVerified(false);
+    setNewPassword('');
   };
 
   const switchToRegister = () => {
@@ -113,6 +117,12 @@ const Auth: React.FC<AuthProps> = ({ onLogin, lang, setLang, theme, setTheme }) 
       if (showForgot) {
         if (!formData.email || !isValidEmail(formData.email)) {
           setError(t.enterEmail);
+          setIsLoading(false);
+          return;
+        }
+        const res = await authApi.forgotPassword({ email: formData.email });
+        if (!res.ok) {
+          setError(res.error || t.unexpectedError);
           setIsLoading(false);
           return;
         }
@@ -208,10 +218,12 @@ const Auth: React.FC<AuthProps> = ({ onLogin, lang, setLang, theme, setTheme }) 
   const handleVerifyEmail = async () => {
     if (verificationCode.length === 6) {
       setError(null);
+      setIsLoading(true);
       const res = await authApi.verifyEmail({ email: pendingEmail, otp: verificationCode });
       
       if (!res.ok) {
         setError(res.error || (lang === 'ar' ? 'رمز التأكيد غير صحيح' : 'Invalid verification code'));
+        setIsLoading(false);
         return;
       }
 
@@ -231,9 +243,56 @@ const Auth: React.FC<AuthProps> = ({ onLogin, lang, setLang, theme, setTheme }) 
         
         setFormData({ name: '', email: savedEmail, password: savedPassword });
       }, 1500);
+      setIsLoading(false);
     } else {
       setError(t.enterDigitCode);
     }
+  };
+
+  const handleVerifyResetOtp = async () => {
+    if (verificationCode.length === 6) {
+      setError(null);
+      setIsLoading(true);
+      const res = await authApi.verifyResetOtp({ email: formData.email, otp: verificationCode });
+      if (!res.ok) {
+        setError(res.error || (lang === 'ar' ? 'رمز التأكيد غير صحيح' : 'Invalid verification code'));
+        setIsLoading(false);
+        return;
+      }
+      setSuccess(lang === 'ar' ? 'تم التحقق من الرمز بنجاح. أدخل كلمة المرور الجديدة.' : 'Code verified. Enter new password.');
+      setIsResetOtpVerified(true);
+      setIsLoading(false);
+    } else {
+      setError(t.enterDigitCode);
+    }
+  };
+
+  const handleResetPassword = async () => {
+    if (newPassword.length < 6) {
+      setError(lang === 'ar' ? 'كلمة المرور يجب أن تكون ٦ أحرف على الأقل' : 'Password must be at least 6 characters');
+      return;
+    }
+    setError(null);
+    setIsLoading(true);
+    const res = await authApi.resetPassword({ email: formData.email, otp: verificationCode, newPassword });
+    if (!res.ok) {
+      setError(res.error || t.unexpectedError);
+      setIsLoading(false);
+      return;
+    }
+    setSuccess(lang === 'ar' ? 'تم تغيير كلمة المرور بنجاح!' : 'Password reset successfully!');
+    setTimeout(() => {
+      setShowVerify(false);
+      setShowForgot(false);
+      setIsResetSent(false);
+      setIsResetOtpVerified(false);
+      setVerificationCode('');
+      setNewPassword('');
+      setPendingEmail('');
+      setSuccess(null);
+      setFormData({ ...formData, password: newPassword });
+    }, 2000);
+    setIsLoading(false);
   };
 
   const strengthInfo = getPasswordStrengthLabel();
@@ -350,23 +409,40 @@ const Auth: React.FC<AuthProps> = ({ onLogin, lang, setLang, theme, setTheme }) 
               {error && <div className="mb-4 p-3 bg-destructive/10 border border-destructive/20 rounded-xl flex items-center gap-2 text-destructive text-sm font-bold"><AlertCircle className="w-4 h-4 flex-shrink-0" />{error}</div>}
               {success && <div className="mb-4 p-3 bg-accent border border-primary/20 rounded-xl flex items-center gap-2 text-primary text-sm font-bold"><CheckCircle2 className="w-4 h-4 flex-shrink-0" />{success}</div>}
               {isResetSent ? (
-                <div className="space-y-5">
-                  <input type="text" inputMode="numeric" maxLength={6} placeholder={lang === 'ar' ? '٠٠٠٠٠٠' : '000000'} value={toArabicDigits(verificationCode)}
-                    onChange={(e) => {
-                      const arabicDigits = '٠١٢٣٤٥٦٧٨٩';
-                      const normalized = e.target.value
-                        .replace(/[٠-٩]/g, (d) => String(arabicDigits.indexOf(d)))
-                        .replace(/\D/g, '')
-                        .slice(0, 6);
-                      setVerificationCode(normalized);
-                      setError(null);
-                    }}
-                    className="w-full bg-secondary border border-border rounded-xl py-4 px-4 text-center text-2xl font-black tracking-[0.4em] outline-none focus:ring-2 focus:ring-primary text-foreground" />
-                  <button onClick={() => {
-                    if (verificationCode.length === 6) { setSuccess(t.verified); setTimeout(() => { setShowForgot(false); setIsResetSent(false); setVerificationCode(''); }, 2000); }
-                    else { setError(t.enterDigitCode); }
-                  }} className="w-full bg-gradient-brand text-primary-foreground rounded-xl py-3.5 font-black hover:opacity-90 transition-all text-base">{t.verifyCode}</button>
-                </div>
+                isResetOtpVerified ? (
+                  <div className="space-y-5">
+                    <p className="text-sm font-bold text-foreground">{lang === 'ar' ? 'أدخل كلمة المرور الجديدة' : 'Enter your new password'}</p>
+                    <div className="relative">
+                      <Lock className="absolute start-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground/40" />
+                      <input type={showPassword ? 'text' : 'password'} placeholder="••••••••" value={newPassword}
+                        onChange={(e) => { setNewPassword(e.target.value); setError(null); }}
+                        className="w-full bg-secondary border border-border rounded-xl py-3 ps-12 pe-12 text-sm font-bold outline-none focus:ring-2 focus:ring-primary text-foreground" />
+                      <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute end-4 top-1/2 -translate-y-1/2 text-muted-foreground/40 hover:text-muted-foreground transition-colors">
+                        {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                      </button>
+                    </div>
+                    <button onClick={handleResetPassword} disabled={isLoading} className="w-full bg-gradient-brand text-primary-foreground rounded-xl py-3.5 font-black hover:opacity-90 transition-all text-base">
+                      {isLoading ? <Loader2 className="w-5 h-5 animate-spin mx-auto" /> : (lang === 'ar' ? 'تغيير كلمة المرور' : 'Reset Password')}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-5">
+                    <input type="text" inputMode="numeric" maxLength={6} placeholder={lang === 'ar' ? '٠٠٠٠٠٠' : '000000'} value={toArabicDigits(verificationCode)}
+                      onChange={(e) => {
+                        const arabicDigits = '٠١٢٣٤٥٦٧٨٩';
+                        const normalized = e.target.value
+                          .replace(/[٠-٩]/g, (d) => String(arabicDigits.indexOf(d)))
+                          .replace(/\D/g, '')
+                          .slice(0, 6);
+                        setVerificationCode(normalized);
+                        setError(null);
+                      }}
+                      className="w-full bg-secondary border border-border rounded-xl py-4 px-4 text-center text-2xl font-black tracking-[0.4em] outline-none focus:ring-2 focus:ring-primary text-foreground" />
+                    <button onClick={handleVerifyResetOtp} disabled={isLoading} className="w-full bg-gradient-brand text-primary-foreground rounded-xl py-3.5 font-black hover:opacity-90 transition-all text-base">
+                      {isLoading ? <Loader2 className="w-5 h-5 animate-spin mx-auto" /> : t.verifyCode}
+                    </button>
+                  </div>
+                )
               ) : (
                 <form onSubmit={handleLogin} className="space-y-5">
                   <div className="relative">
@@ -380,7 +456,7 @@ const Auth: React.FC<AuthProps> = ({ onLogin, lang, setLang, theme, setTheme }) 
                   </button>
                 </form>
               )}
-              <button onClick={() => { setShowForgot(false); setError(null); setSuccess(null); setIsResetSent(false); }}
+              <button onClick={() => { setShowForgot(false); setError(null); setSuccess(null); setIsResetSent(false); setIsResetOtpVerified(false); setVerificationCode(''); setNewPassword(''); }}
                 className="mt-5 text-sm font-bold text-muted-foreground hover:text-primary transition-colors flex items-center gap-1 mx-auto">
                 <ChevronLeft className={`w-4 h-4 ${lang === 'ar' ? 'rotate-180' : ''}`} />{t.backToLogin}
               </button>

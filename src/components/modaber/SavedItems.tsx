@@ -3,6 +3,7 @@ import { Language } from '../../types';
 import { translations } from '../../translations';
 import { formatPrice, fn } from '../../utils/formatNumber';
 import { translateProductName, translateAdvice } from '../../utils/productTranslations';
+import { savedItemsApi } from '../../services/apiClient';
 import { ShoppingCart, TrendingUp, TrendingDown, Minus, Trash2, ExternalLink, Sparkles, Package } from 'lucide-react';
 
 interface SavedPriceItem {
@@ -44,8 +45,18 @@ const SavedItems: React.FC<SavedItemsProps> = ({ lang }) => {
   const [savedItems, setSavedItems] = useState<SavedPriceItem[]>([]);
 
   useEffect(() => {
-    const saved = localStorage.getItem('modaber_saved_prices');
-    if (saved) setSavedItems(JSON.parse(saved));
+    const fetchSaved = async () => {
+      try {
+        const res = await savedItemsApi.getAll();
+        if (res.ok && res.data) {
+          const items = Array.isArray(res.data) ? res.data : (res.data as any).items || [];
+          setSavedItems(items);
+        }
+      } catch (error) {
+        console.error('Failed to fetch saved items', error);
+      }
+    };
+    fetchSaved();
   }, []);
 
   const formatDate = (dateStr: string) => {
@@ -56,10 +67,13 @@ const SavedItems: React.FC<SavedItemsProps> = ({ lang }) => {
     } catch { return dateStr; }
   };
 
-  const removeItem = (idx: number) => {
+  const removeItem = async (idx: number) => {
+    const item = savedItems[idx];
+    if ((item as any).id) {
+      await savedItemsApi.remove((item as any).id);
+    }
     const updated = savedItems.filter((_, i) => i !== idx);
     setSavedItems(updated);
-    localStorage.setItem('modaber_saved_prices', JSON.stringify(updated));
   };
 
   const getTrendIcon = (trend: string) => {

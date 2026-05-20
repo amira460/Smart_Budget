@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { UserProfile, InvestmentOption } from '../../types';
 import { translations } from '../../translations';
 import { Language } from '../../types';
+import { investmentsApi } from '../../services/apiClient';
 import { ShieldCheck, Info, TrendingUp, Lock, ToggleLeft as Toggle, ToggleRight } from 'lucide-react';
 import { fn } from '../../utils/formatNumber';
 
@@ -15,7 +16,7 @@ const Investments: React.FC<InvestmentsProps> = ({ profile, lang }) => {
   const [enabled, setEnabled] = useState(true);
   const [showVault, setShowVault] = useState(false);
 
-  const options: InvestmentOption[] = [
+  const [options, setOptions] = useState<InvestmentOption[]>([
     {
       type: lang === 'ar' ? 'بنك' : 'Bank',
       title: lang === 'en' ? 'Fixed Deposit Certificates' : 'شهادات الادخار الثابتة',
@@ -40,7 +41,22 @@ const Investments: React.FC<InvestmentsProps> = ({ profile, lang }) => {
       description: lang === 'en' ? 'Sharia-compliant fund investing in short-term government bonds.' : 'صندوق متوافق مع الشريعة يستثمر في السندات الحكومية قصيرة الأجل.',
       safetyReason: lang === 'en' ? 'Professionally managed with high liquidity and diversification.' : 'مُدار باحترافية مع سيولة عالية وتنوع كبير.'
     }
-  ];
+  ]);
+
+  React.useEffect(() => {
+    const fetchOptions = async () => {
+      try {
+        const res = await investmentsApi.getSuggestions();
+        if (res.ok && res.data) {
+          const fetched = Array.isArray(res.data) ? res.data : (res.data as any).items || [];
+          if (fetched.length > 0) setOptions(fetched);
+        }
+      } catch (error) {
+        console.error('Failed to fetch investment suggestions', error);
+      }
+    };
+    fetchOptions();
+  }, [lang]);
 
   const totalIncome = profile.monthlySalary;
   const totalFixed = (Object.values(profile.fixedExpenses) as number[]).reduce((a, b) => a + b, 0);

@@ -126,7 +126,7 @@ const Profile: React.FC<ProfileProps> = ({ profile, lang, onUpdate }) => {
             <h3 className="text-xl font-bold text-foreground font-cairo">{t.basicInfo}</h3>
           </div>
           <div className="flex items-center gap-4 p-4 bg-secondary rounded-2xl border border-border">
-            <img src={profile.account.avatar} alt="Avatar" className="w-16 h-16 rounded-2xl object-cover shadow-lg border-2 border-border" />
+            
             <div>
               <p className="text-lg font-black text-foreground leading-tight">{profile.account.name}</p>
               <p className="text-sm text-muted-foreground">{profile.account.email}</p>

@@ -1,10 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { UserProfile, PricePrediction } from '../../types';
-import { getPricePredictions } from '../../services/geminiService';
+import { predictionApi } from '../../services/apiClient';
 import { translations } from '../../translations';
 import { Language } from '../../types';
 import { TrendingUp, TrendingDown, Minus, Clock, ShoppingCart, Percent, ChevronRight, Sparkles, BookmarkPlus, ExternalLink, Check } from 'lucide-react';
-import { formatNumber, formatPrice, fn } from '../../utils/formatNumber';
+import { formatPrice, fn } from '../../utils/formatNumber';
 import { translateProductName, translateAdvice } from '../../utils/productTranslations';
 
 interface PriceForecasterProps {
@@ -46,10 +46,15 @@ const PriceForecaster: React.FC<PriceForecasterProps> = ({ profile, lang, onNavi
   useEffect(() => {
     const fetchPredictions = async () => {
       try {
-        const data = await getPricePredictions(lang);
-        setPredictions(data);
-      } catch {
-        console.error('Failed to get predictions');
+        const res = await predictionApi.predictPrices();
+        if (res.ok && res.data) {
+          const fetched = Array.isArray(res.data) ? res.data : (res.data as any).items || [];
+          setPredictions(fetched);
+        } else {
+          setPredictions([]);
+        }
+      } catch (error) {
+        console.error('Failed to get predictions', error);
       }
       setLoading(false);
     };
